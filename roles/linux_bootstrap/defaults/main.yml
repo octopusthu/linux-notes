@@ -1,0 +1,18 @@
+---
+# Required runtime inputs: pass via -e @vars.json (never commit).
+linux_bootstrap_user: ""
+linux_bootstrap_ssh_public_key: ""
+
+# Optional Git identity; leave empty to skip that key.
+linux_bootstrap_git_name: ""
+linux_bootstrap_git_email: ""
+linux_bootstrap_git_credential_helper: store
+
+# Homebrew on Linux (Linuxbrew). It becomes the default package manager.
+linux_bootstrap_brew_prefix: /home/linuxbrew/.linuxbrew
+linux_bootstrap_brew_install_url: https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
+linux_bootstrap_zsh_path: "{{ linux_bootstrap_brew_prefix }}/bin/zsh"
+linux_bootstrap_user_home: "/home/{{ linux_bootstrap_user }}"
+
+# Required for non-root Ansible execution with become: true.
+linux_bootstrap_sudo_nopasswd: true

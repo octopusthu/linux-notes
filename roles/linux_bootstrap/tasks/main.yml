@@ -1,0 +1,239 @@
+---
+- name: Assert prerequisites and non-root connection
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'Debian'
+      - ansible_facts['service_mgr'] == 'systemd'
+      - ansible_facts['ansible_user_id'] != 'root'
+      - linux_bootstrap_user | length > 0
+      - linux_bootstrap_ssh_public_key | length > 0
+    fail_msg: >-
+      Requires Debian/Ubuntu with systemd, a non-root SSH connection,
+      and linux_bootstrap_user plus linux_bootstrap_ssh_public_key supplied via -e.
+      Detected: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }},
+      user={{ ansible_facts['ansible_user_id'] }}
+
+# apt is used ONLY to install Homebrew prerequisites (chicken-and-egg).
+# Every package after this step comes from Homebrew.
+- name: Install Homebrew prerequisites with apt
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - ca-certificates
+      - curl
+      - file
+      - git
+      - procps
+    state: present
+    update_cache: true
+
+- name: Download Homebrew installer
+  ansible.builtin.get_url:
+    url: "{{ linux_bootstrap_brew_install_url }}"
+    dest: /tmp/homebrew-install.sh
+    mode: "0755"
+
+- name: Install Homebrew
+  ansible.builtin.command:
+    argv: [/bin/bash, /tmp/homebrew-install.sh]
+  environment:
+    NONINTERACTIVE: "1"
+  args:
+    creates: "{{ linux_bootstrap_brew_prefix }}/bin/brew"
+
+- name: Remove temporary Homebrew installer
+  ansible.builtin.file:
+    path: /tmp/homebrew-install.sh
+    state: absent
+
+- name: Put Homebrew shellenv in /etc/profile.d
+  ansible.builtin.template:
+    src: brew.sh.j2
+    dest: /etc/profile.d/brew.sh
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install Zsh from Homebrew
+  community.general.homebrew:
+    name: zsh
+    state: present
+    path: "{{ linux_bootstrap_brew_prefix }}/bin"
+  environment:
+    PATH: "{{ linux_bootstrap_brew_prefix }}/bin:{{ ansible_env.PATH }}"
+
+- name: Install or upgrade Git to latest from Homebrew
+  community.general.homebrew:
+    name: git
+    state: latest
+    update_homebrew: true
+    path: "{{ linux_bootstrap_brew_prefix }}/bin"
+  environment:
+    PATH: "{{ linux_bootstrap_brew_prefix }}/bin:{{ ansible_env.PATH }}"
+
+- name: Add Homebrew Zsh to /etc/shells
+  ansible.builtin.lineinfile:
+    path: /etc/shells
+    line: "{{ linux_bootstrap_zsh_path }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ensure dedicated non-root user exists with Zsh as login shell
+  ansible.builtin.user:
+    name: "{{ linux_bootstrap_user }}"
+    home: "{{ linux_bootstrap_user_home }}"
+    create_home: true
+    shell: "{{ linux_bootstrap_zsh_path }}"
+    groups: [sudo]
+    append: true
+    state: present
+
+- name: Allow dedicated user to use sudo without a password
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ linux_bootstrap_user }}"
+    content: "{{ linux_bootstrap_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  when: linux_bootstrap_sudo_nopasswd | bool
+
+- name: Create SSH directory for dedicated user
+  ansible.builtin.file:
+    path: "{{ linux_bootstrap_user_home }}/.ssh"
+    state: directory
+    owner: "{{ linux_bootstrap_user }}"
+    group: "{{ linux_bootstrap_user }}"
+    mode: "0700"
+
+# Ordering matters: authorize the key BEFORE disabling password auth or root login.
+- name: Authorize SSH public key for dedicated user
+  ansible.posix.authorized_key:
+    user: "{{ linux_bootstrap_user }}"
+    key: "{{ linux_bootstrap_ssh_public_key }}"
+    state: present
+
+- name: Disable password authentication in sshd
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?\s*PasswordAuthentication\b'
+    line: PasswordAuthentication no
+    validate: sshd -t -f %s
+  notify: Reload sshd
+
+- name: Disable root login in sshd
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?\s*PermitRootLogin\b'
+    line: PermitRootLogin no
+    validate: sshd -t -f %s
+  notify: Reload sshd
+
+- name: Enable public key authentication in sshd
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?\s*PubkeyAuthentication\b'
+    line: PubkeyAuthentication yes
+    validate: sshd -t -f %s
+  notify: Reload sshd
+
+- name: Configure Git defaults for dedicated user
+  community.general.ini_file:
+    path: "{{ linux_bootstrap_user_home }}/.gitconfig"
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    owner: "{{ linux_bootstrap_user }}"
+    group: "{{ linux_bootstrap_user }}"
+    mode: "0644"
+  loop:
+    - {section: user, option: name, value: "{{ linux_bootstrap_git_name }}"}
+    - {section: user, option: email, value: "{{ linux_bootstrap_git_email }}"}
+    - {section: credential, option: helper, value: "{{ linux_bootstrap_git_credential_helper }}"}
+  when: item.value | length > 0
+
+- name: Configure Zsh login environment for dedicated user
+  ansible.builtin.lineinfile:
+    path: "{{ linux_bootstrap_user_home }}/.zprofile"
+    line: 'eval "$({{ linux_bootstrap_brew_prefix }}/bin/brew shellenv)"'
+    create: true
+    owner: "{{ linux_bootstrap_user }}"
+    group: "{{ linux_bootstrap_user }}"
+    mode: "0644"
+
+# ---------- Verify target state ----------
+- name: Check sshd effective configuration
+  ansible.builtin.command:
+    argv: [sshd, -T]
+  register: linux_bootstrap_sshd_t
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check Homebrew prefix
+  ansible.builtin.command:
+    argv: ["{{ linux_bootstrap_brew_prefix }}/bin/brew", --prefix]
+  register: linux_bootstrap_brew_check
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check Git version from Homebrew
+  ansible.builtin.command:
+    argv: ["{{ linux_bootstrap_brew_prefix }}/bin/git", --version]
+  register: linux_bootstrap_git_check
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check Git is not outdated in Homebrew
+  ansible.builtin.command:
+    argv: ["{{ linux_bootstrap_brew_prefix }}/bin/brew", outdated, git]
+  environment:
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+  register: linux_bootstrap_git_outdated
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check dedicated user login shell
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ linux_bootstrap_user }}"]
+  register: linux_bootstrap_passwd
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check Zsh path is listed in /etc/shells
+  ansible.builtin.command:
+    argv: [grep, -Fxq, "{{ linux_bootstrap_zsh_path }}", /etc/shells]
+  register: linux_bootstrap_shells_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check SSH public key is authorized
+  ansible.builtin.stat:
+    path: "{{ linux_bootstrap_user_home }}/.ssh/authorized_keys"
+  register: linux_bootstrap_auth_keys
+  when: not ansible_check_mode
+
+- name: Assert all target states are met
+  ansible.builtin.assert:
+    that:
+      - "'passwordauthentication no' in linux_bootstrap_sshd_t.stdout_lines"
+      - "'permitrootlogin no' in linux_bootstrap_sshd_t.stdout_lines"
+      - "'pubkeyauthentication yes' in linux_bootstrap_sshd_t.stdout_lines"
+      - linux_bootstrap_brew_check.rc == 0
+      - linux_bootstrap_git_check.rc == 0
+      - linux_bootstrap_git_outdated.stdout | trim == ''
+      - linux_bootstrap_passwd.stdout.split(':')[6] == linux_bootstrap_zsh_path
+      - linux_bootstrap_shells_check.rc == 0
+      - linux_bootstrap_auth_keys.stat.exists
+    fail_msg: "Target state not converged; check the preceding verification task results."
+    success_msg: "Non-root user, key-only SSH, Homebrew, latest Git, and Zsh shell verified."
+  when: not ansible_check_mode
