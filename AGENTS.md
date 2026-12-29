@@ -14,32 +14,32 @@ This repo holds personal Linux notes (`.md`) plus an executable Ansible bootstra
   4. Git at the latest version (from Homebrew).
   5. Zsh as the default login shell (from Homebrew).
 
+## Local setup (SSH SOP)
+
+- The agent runs on the operator's host and uses **that host's `~/.ssh/config`** for all SSH connections. Resolve the host alias, user, port, and identity from `~/.ssh/config`; never ask for hostnames, ports, keys, or passphrases.
+- Default alias: `linux-notes-target` (defined locally in `~/.ssh/config`, never committed).
+- Key passphrases are handled by the host's `ssh-agent` / keyring; the agent never reads private keys or passphrases.
+- Runtime variables live outside the repo at `~/.config/linux-notes/vars.json` (gitignored): `linux_bootstrap_user` and `linux_bootstrap_ssh_public_key`; optional keys: `linux_bootstrap_git_name`, `linux_bootstrap_git_email`.
+- If the agent runs in an isolated sandbox without `~/.ssh/config` or `SSH_AUTH_SOCK`, do not attempt live SSH from that sandbox; run the commands on the operator's host instead.
+- Setup: `ansible-galaxy collection install -r requirements.yml`
+
 ## Non-negotiable rules
 
 1. Never connect or log in as root; use the dedicated non-root user and sudo.
 2. Authorize the user's SSH public key **before** disabling `PasswordAuthentication` or `PermitRootLogin`.
 3. Homebrew is the default package manager; `apt` is used only for Homebrew prerequisites.
-4. Do not commit passwords, private keys, tokens, or host-specific values. Pass runtime inputs with `-e @vars.json`.
+4. Do not commit passwords, private keys, tokens, or host-specific values. Pass runtime inputs with `-e @"$HOME/.config/linux-notes/vars.json"`.
 5. Preview every change with `--check --diff` and get confirmation before applying.
 
 ## Workflow
 
 1. Probe the host: OS, package manager, current user, SSH configuration.
-2. Preview: `ansible-playbook -i 'HOST,' --check --diff site.yml -e @vars.json`
-3. Apply: `ansible-playbook -i 'HOST,' site.yml -e @vars.json`
+2. Preview: `ansible-playbook -i 'linux-notes-target,' --check --diff site.yml -e @"$HOME/.config/linux-notes/vars.json"`
+3. Apply: `ansible-playbook -i 'linux-notes-target,' site.yml -e @"$HOME/.config/linux-notes/vars.json"`
 4. Verify: the role asserts `sshd -T`, Homebrew, latest Git, login shell, and authorized key.
 5. If a note or task turns out to be wrong or outdated, record the evidence and propose a minimal diff rather than rewriting the file.
 
 `brew update` runs weekly via cron (`linux_bootstrap_brew_update_enabled`), not in the main flow.
-
-Setup:
-
-```bash
-ansible-galaxy collection install -r requirements.yml
-```
-
-`vars.json` must provide `linux_bootstrap_user` and `linux_bootstrap_ssh_public_key`;
-optional keys: `linux_bootstrap_git_name`, `linux_bootstrap_git_email`.
 
 ## Tests and evals
 
