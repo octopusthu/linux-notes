@@ -1,17 +1,28 @@
 ---
+# Gather facts run with become: true, so facts describe the sudo user, not the SSH user.
+# Check the real connection user with become: false.
+- name: Check SSH connection user
+  ansible.builtin.command:
+    argv: [id, -un]
+  register: linux_bootstrap_connection_user
+  changed_when: false
+  check_mode: false
+  become: false
+
 - name: Assert prerequisites and non-root connection
   ansible.builtin.assert:
     that:
       - ansible_facts['os_family'] == 'Debian'
       - ansible_facts['service_mgr'] == 'systemd'
-      - ansible_facts['ansible_user_id'] != 'root'
+      - linux_bootstrap_connection_user.stdout != 'root'
       - linux_bootstrap_user | length > 0
       - linux_bootstrap_ssh_public_key | length > 0
     fail_msg: >-
       Requires Debian/Ubuntu with systemd, a non-root SSH connection,
       and linux_bootstrap_user plus linux_bootstrap_ssh_public_key supplied via -e.
       Detected: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }},
-      user={{ ansible_facts['ansible_user_id'] }}
+      service_mgr={{ ansible_facts['service_mgr'] }},
+      connection_user={{ linux_bootstrap_connection_user.stdout }}
 
 # apt is used ONLY to install Homebrew prerequisites (chicken-and-egg).
 # Every package after this step comes from Homebrew.
