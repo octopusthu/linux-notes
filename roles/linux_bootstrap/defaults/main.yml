@@ -16,3 +16,6 @@ linux_bootstrap_user_home: "/home/{{ linux_bootstrap_user }}"
 
 # Required for non-root Ansible execution with become: true.
 linux_bootstrap_sudo_nopasswd: true
+
+# Refresh the Homebrew formula index weekly (Sunday 03:00), outside the main flow.
+linux_bootstrap_brew_update_enabled: true

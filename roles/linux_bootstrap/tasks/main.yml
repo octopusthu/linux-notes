@@ -1,6 +1,3 @@
----
-# Gather facts run with become: true, so facts describe the sudo user, not the SSH user.
-# Check the real connection user with become: false.
 - name: Check SSH connection user
   ansible.builtin.command:
     argv: [id, -un]
@@ -13,16 +10,29 @@
   ansible.builtin.assert:
     that:
       - ansible_facts['os_family'] == 'Debian'
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['distribution_version'] is string
+      - ansible_facts['distribution_version'].startswith('26.04')
       - ansible_facts['service_mgr'] == 'systemd'
       - linux_bootstrap_connection_user.stdout != 'root'
       - linux_bootstrap_user | length > 0
       - linux_bootstrap_ssh_public_key | length > 0
     fail_msg: >-
-      Requires Debian/Ubuntu with systemd, a non-root SSH connection,
+      Requires Ubuntu 26.04 LTS with systemd, a non-root SSH connection,
       and linux_bootstrap_user plus linux_bootstrap_ssh_public_key supplied via -e.
       Detected: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }},
       service_mgr={{ ansible_facts['service_mgr'] }},
       connection_user={{ linux_bootstrap_connection_user.stdout }}
+
+- name: Allow dedicated user to use sudo without a password
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ linux_bootstrap_user }}"
+    content: "{{ linux_bootstrap_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  when: linux_bootstrap_sudo_nopasswd | bool
 
 # apt is used ONLY to install Homebrew prerequisites (chicken-and-egg).
 # Every package after this step comes from Homebrew.
@@ -51,6 +61,7 @@
     NONINTERACTIVE: "1"
   args:
     creates: "{{ linux_bootstrap_brew_prefix }}/bin/brew"
+  become: false
 
 - name: Remove temporary Homebrew installer
   ansible.builtin.file:
@@ -72,15 +83,28 @@
     path: "{{ linux_bootstrap_brew_prefix }}/bin"
   environment:
     PATH: "{{ linux_bootstrap_brew_prefix }}/bin:{{ ansible_env.PATH }}"
+  become: false
 
+# brew update is intentionally NOT in the main flow; it runs on a schedule (see below).
 - name: Install or upgrade Git to latest from Homebrew
   community.general.homebrew:
     name: git
     state: latest
-    update_homebrew: true
     path: "{{ linux_bootstrap_brew_prefix }}/bin"
   environment:
     PATH: "{{ linux_bootstrap_brew_prefix }}/bin:{{ ansible_env.PATH }}"
+  become: false
+
+- name: Schedule Homebrew index refresh
+  ansible.builtin.cron:
+    name: Homebrew index update
+    minute: "0"
+    hour: "3"
+    weekday: "0"
+    user: "{{ linux_bootstrap_user }}"
+    job: "{{ linux_bootstrap_brew_prefix }}/bin/brew update"
+    cron_file: ansible-linuxbrew-update
+  when: linux_bootstrap_brew_update_enabled | bool
 
 - name: Add Homebrew Zsh to /etc/shells
   ansible.builtin.lineinfile:
@@ -100,16 +124,6 @@
     groups: [sudo]
     append: true
     state: present
-
-- name: Allow dedicated user to use sudo without a password
-  ansible.builtin.copy:
-    dest: "/etc/sudoers.d/{{ linux_bootstrap_user }}"
-    content: "{{ linux_bootstrap_user }} ALL=(ALL) NOPASSWD: ALL\n"
-    owner: root
-    group: root
-    mode: "0440"
-    validate: visudo -cf %s
-  when: linux_bootstrap_sudo_nopasswd | bool
 
 - name: Create SSH directory for dedicated user
   ansible.builtin.file:
@@ -190,6 +204,7 @@
   changed_when: false
   check_mode: false
   when: not ansible_check_mode
+  become: false
 
 - name: Check Git version from Homebrew
   ansible.builtin.command:
@@ -198,6 +213,7 @@
   changed_when: false
   check_mode: false
   when: not ansible_check_mode
+  become: false
 
 - name: Check Git is not outdated in Homebrew
   ansible.builtin.command:
@@ -209,6 +225,7 @@
   failed_when: false
   check_mode: false
   when: not ansible_check_mode
+  become: false
 
 - name: Check dedicated user login shell
   ansible.builtin.command:
