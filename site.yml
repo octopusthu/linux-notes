@@ -1,0 +1,7 @@
+---
+- name: Bootstrap a Linux host from linux-notes
+  hosts: linux_hosts
+  become: true
+  gather_facts: true
+  roles:
+    - linux_bootstrap

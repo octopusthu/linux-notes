@@ -4,7 +4,7 @@ Notes and tips in regard to Linux installation, configuration and maintenance.
 
 ## Current OS
 
-- Ubuntu 22.04 LTS
+- Ubuntu 26.04 LTS
 
 ## Must-Install Packages
 

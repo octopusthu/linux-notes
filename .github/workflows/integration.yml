@@ -1,0 +1,59 @@
+name: Ansible integration test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  converge:
+    # ubuntu-latest points to Ubuntu 26.04 LTS. Add ubuntu-24.04 to the matrix later.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANSIBLE_LINT_NODEPS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install collections and ansible-lint
+        run: |
+          ansible-galaxy collection install -r requirements.yml
+          pipx install --force ansible-lint
+
+      - name: Static checks
+        run: |
+          ansible-playbook --syntax-check site.yml
+          ansible-lint site.yml
+          python3 -c "import yaml; d=yaml.safe_load(open('evals/cases.yaml')); assert d['cases']"
+
+      - name: Prepare Homebrew ownership and runtime vars
+        run: |
+          # GitHub Ubuntu runners preinstall Homebrew under /home/linuxbrew for the
+          # linuxbrew account. Give the prefix to the non-root runner user so the role
+          # runs as its owner (Homebrew refuses to run as root).
+          sudo chown -R "$(id -un):$(id -gn)" /home/linuxbrew/.linuxbrew
+          ssh-keygen -q -t ed25519 -N '' -f /tmp/ci_key
+          python3 - <<'PY'
+          import json
+          json.dump({
+              "linux_bootstrap_user": "runner",
+              "linux_bootstrap_ssh_public_key": open("/tmp/ci_key.pub").read().strip(),
+          }, open("/tmp/vars.json", "w"))
+          PY
+
+      - name: Converge
+        run: |
+          ansible-playbook -i 'linux_hosts,' --diff site.yml \
+            -e '{"ansible_connection":"local"}' -e @/tmp/vars.json
+
+      - name: Idempotence check
+        run: |
+          ansible-playbook -i 'linux_hosts,' --diff site.yml \
+            -e '{"ansible_connection":"local"}' -e @/tmp/vars.json | tee /tmp/check.log
+          grep -q 'changed=0' /tmp/check.log
+          ! grep -q 'failed=[1-9]' /tmp/check.log
+
+      - name: Cleanup temporary key
+        if: always()
+        run: rm -f /tmp/ci_key /tmp/ci_key.pub /tmp/vars.json /tmp/check.log
