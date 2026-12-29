@@ -10,6 +10,8 @@ jobs:
     # ubuntu-latest points to Ubuntu 26.04 LTS. Add ubuntu-24.04 to the matrix later.
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      ANSIBLE_LINT_NODEPS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
