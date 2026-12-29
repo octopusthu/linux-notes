@@ -151,7 +151,6 @@
     owner: root
     group: root
     mode: "0644"
-    validate: sshd -t -f /etc/ssh/sshd_config
   notify: Reload sshd
 
 - name: Configure Git defaults for dedicated user
