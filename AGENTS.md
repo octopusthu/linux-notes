@@ -45,3 +45,7 @@ This repo holds personal Linux notes (`.md`) plus an executable Ansible bootstra
 
 - `evals/cases.yaml` - minimal trigger and safety checks for this workflow.
 - `.github/workflows/integration.yml` - integration test on a GitHub-hosted Ubuntu 26.04 runner (syntax, lint, converge, idempotence).
+
+## TODO
+
+- Record structured execution logs outside the repo (`run_id`, host alias, mode, raw `--diff` output, JSONL summary) for query, audit, and troubleshooting.
