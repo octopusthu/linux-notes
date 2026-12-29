@@ -140,28 +140,18 @@
     key: "{{ linux_bootstrap_ssh_public_key }}"
     state: present
 
-- name: Disable password authentication in sshd
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '^#?\s*PasswordAuthentication\b'
-    line: PasswordAuthentication no
-    validate: sshd -t -f %s
-  notify: Reload sshd
-
-- name: Disable root login in sshd
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '^#?\s*PermitRootLogin\b'
-    line: PermitRootLogin no
-    validate: sshd -t -f %s
-  notify: Reload sshd
-
-- name: Enable public key authentication in sshd
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '^#?\s*PubkeyAuthentication\b'
-    line: PubkeyAuthentication yes
-    validate: sshd -t -f %s
+# Drop-in 00-* is read before distro/cloud-init drop-ins (first obtained value wins).
+- name: Enforce key-only SSH via drop-in configuration
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-linux-notes.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+      PubkeyAuthentication yes
+    owner: root
+    group: root
+    mode: "0644"
+    validate: sshd -t -f /etc/ssh/sshd_config
   notify: Reload sshd
 
 - name: Configure Git defaults for dedicated user
