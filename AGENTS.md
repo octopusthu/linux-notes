@@ -16,8 +16,8 @@ This repo holds personal Linux notes (`.md`) plus an executable Ansible bootstra
 
 ## Local setup (SSH SOP)
 
-- The agent runs on the operator's host and uses **that host's `~/.ssh/config`** for all SSH connections. Resolve the host alias, user, port, and identity from `~/.ssh/config`; never ask for hostnames, ports, keys, or passphrases.
-- Default alias: `linux-notes-target` (defined locally in `~/.ssh/config`, never committed).
+- The user names the target host for each task (typically an SSH host alias). The agent never guesses which host to operate on.
+- The agent runs on the operator's host and resolves the named host's `HostName`, `User`, `Port`, and `IdentityFile` from that host's `~/.ssh/config`. Never ask for IP, port, username, keys, or passphrases. If the alias is missing or ambiguous, ask the user to confirm the alias only.
 - Key passphrases are handled by the host's `ssh-agent` / keyring; the agent never reads private keys or passphrases.
 - Runtime variables live outside the repo at `~/.config/linux-notes/vars.json` (gitignored): `linux_bootstrap_user` and `linux_bootstrap_ssh_public_key`; optional keys: `linux_bootstrap_git_name`, `linux_bootstrap_git_email`.
 - If the agent runs in an isolated sandbox without `~/.ssh/config` or `SSH_AUTH_SOCK`, do not attempt live SSH from that sandbox; run the commands on the operator's host instead.
@@ -33,9 +33,9 @@ This repo holds personal Linux notes (`.md`) plus an executable Ansible bootstra
 
 ## Workflow
 
-1. Probe the host: OS, package manager, current user, SSH configuration.
-2. Preview: `ansible-playbook -i 'linux-notes-target,' --check --diff site.yml -e @"$HOME/.config/linux-notes/vars.json"`
-3. Apply: `ansible-playbook -i 'linux-notes-target,' site.yml -e @"$HOME/.config/linux-notes/vars.json"`
+1. Confirm the target host named by the user, then probe the host: OS, package manager, current user, SSH configuration.
+2. Preview: `ansible-playbook -i '<ssh-alias>,' --check --diff site.yml -e @"$HOME/.config/linux-notes/vars.json"`
+3. Apply: `ansible-playbook -i '<ssh-alias>,' site.yml -e @"$HOME/.config/linux-notes/vars.json"`
 4. Verify: the role asserts `sshd -T`, Homebrew, latest Git, login shell, and authorized key.
 5. If a note or task turns out to be wrong or outdated, record the evidence and propose a minimal diff rather than rewriting the file.
 
