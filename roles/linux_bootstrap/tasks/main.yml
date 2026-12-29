@@ -36,6 +36,11 @@
 
 # apt is used ONLY to install Homebrew prerequisites (chicken-and-egg).
 # Every package after this step comes from Homebrew.
+- name: Check whether Homebrew is already installed
+  ansible.builtin.stat:
+    path: "{{ linux_bootstrap_brew_prefix }}/bin/brew"
+  register: linux_bootstrap_brew_installed
+
 - name: Install Homebrew prerequisites with apt
   ansible.builtin.apt:
     name:
@@ -46,13 +51,13 @@
       - git
       - procps
     state: present
-    update_cache: true
 
 - name: Download Homebrew installer
   ansible.builtin.get_url:
     url: "{{ linux_bootstrap_brew_install_url }}"
     dest: /tmp/homebrew-install.sh
     mode: "0755"
+  when: not linux_bootstrap_brew_installed.stat.exists
 
 - name: Install Homebrew
   ansible.builtin.command:
@@ -62,11 +67,13 @@
   args:
     creates: "{{ linux_bootstrap_brew_prefix }}/bin/brew"
   become: false
+  when: not linux_bootstrap_brew_installed.stat.exists
 
 - name: Remove temporary Homebrew installer
   ansible.builtin.file:
     path: /tmp/homebrew-install.sh
     state: absent
+  when: not linux_bootstrap_brew_installed.stat.exists
 
 - name: Put Homebrew shellenv in /etc/profile.d
   ansible.builtin.template:

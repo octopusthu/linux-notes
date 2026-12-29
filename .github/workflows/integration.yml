@@ -49,7 +49,7 @@ jobs:
 
       - name: Idempotence check
         run: |
-          ansible-playbook -i 'linux_hosts,' --check --diff site.yml \
+          ansible-playbook -i 'linux_hosts,' --diff site.yml \
             -e '{"ansible_connection":"local"}' -e @/tmp/vars.json | tee /tmp/check.log
           grep -q 'changed=0' /tmp/check.log
           ! grep -q 'failed=[1-9]' /tmp/check.log
