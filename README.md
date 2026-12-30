@@ -1,6 +1,6 @@
 # linux-notes
 
-Notes and tips in regard to Linux installation, configuration and maintenance.
+Simple, standard yet opinionated practices and topics of Linux installation, configuration, operation and maintenance. Going beyond Linux to cover similar topics regarding Windows, macOS, Synology, etc.
 
 ## Current OS
 
